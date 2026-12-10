@@ -4,9 +4,8 @@ self.addEventListener("install", (event) => {
 		await cache.addAll([
 			"/",
 			"/index.html",
-			"/style.css",
-			"/app.js",
 			"/gl.js",
+			"/atom-bridge.js",
 			"/files.js",
 			"/manifest.json",
 			"/files.data",

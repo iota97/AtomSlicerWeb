@@ -57,6 +57,7 @@ Slicer::Slicer(const std::vector<std::array<Vec3, 3>> &triangles, float nozzleWi
 #ifdef __EMSCRIPTEN__
     setStatus("Partitioning Atoms...");
 #endif
+try {
     Partition partition(points, normals, layerHeight, nozzleConeAngle, upCollisionCheck);
 
     std::cout << "Layers: " << partition.getLayers().size() << std::endl;
@@ -92,6 +93,11 @@ Slicer::Slicer(const std::vector<std::array<Vec3, 3>> &triangles, float nozzleWi
     delete originalSDF;
     //toolpath.saveToPLY("../data/test.ply", layerHeight);
     std::cout << "Time: " << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startTime).count()/1000.0 << " s" << std::endl;
+} catch (...) {
+    delete sdf;
+    delete originalSDF;
+    throw;
+}
 }
 
 void Slicer::saveToGCode(const char *path) const {

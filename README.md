@@ -14,7 +14,15 @@ The web version is built with **Emscripten 6.0.8**.
 
 ```
 emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release
-cmake --build build-web
+cmake --build build-web -j16
+```
+
+To build the Angular front-end use:
+
+```
+cd web
+npm install
+ng b
 ```
 
 ### Native version
@@ -37,7 +45,7 @@ Create a folder named `build` and run CMake as on Unix-like systems. Then, open 
 
 You can also run the web server locally.
 
-First, build the web version using Emscripten, then go to the server folder and install the dependencies:
+First, build the web version, then go to the server folder and install the dependencies:
 
 ```
 cd server

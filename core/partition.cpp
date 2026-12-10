@@ -25,7 +25,7 @@ void Partition::savePoints(const std::unordered_set<size_t> &layer, const std::s
 
 bool Partition::isNotLocallyBlocked(size_t i) const {
     for (uint32_t j : localBlockers[i]) {
-        if (!bvh->isRemoved(j)) return false;
+        if (!bvh.isRemoved(j)) return false;
     }
     return true;
 }
@@ -38,7 +38,7 @@ void Partition::buildNeighborhoods() {
     blockedBy.resize(points.size());
     Parallel::For(0, points.size(), [&](size_t i) {
         Vec3 normal = !upCollisionCheck ? normals[i] : Vec3(0, 0, 1);
-        for (size_t j : bvh->pointsInSphereIndex(points[i], localRadius)) {
+        for (size_t j : bvh.pointsInSphereIndex(points[i], localRadius)) {
             if (j == i) continue;
             Vec3 v = points[j]-points[i];
             float length = v.length();
@@ -66,10 +66,10 @@ bool Partition::isNeighboor(size_t i, size_t j) const {
 size_t Partition::getBlocker(size_t i) {
     size_t cache = blockerCache[i];
     if (cache == size_t(-1)) return cache;
-    if (cache != size_t(-2) && !bvh->isRemoved(cache)) return cache;
+    if (cache != size_t(-2) && !bvh.isRemoved(cache)) return cache;
 
     Vec3 n = !upCollisionCheck ? normals[i] : Vec3(0, 0, 1);
-    blockerCache[i] = bvh->anyPointsInCone(points[i]+n*1e-3, n, nozzleConeAngle * 0.5);
+    blockerCache[i] = bvh.anyPointsInCone(points[i]+n*1e-3, n, nozzleConeAngle * 0.5);
     return blockerCache[i];
 }
 
@@ -84,7 +84,7 @@ void Partition::flood(size_t start, std::unordered_set<size_t> &layer, std::unor
         size_t i = stack.back();
         stack.pop_back();
         for (auto j : floodNeighbors[i]) {
-            if (!bvh->isRemoved(j) && !layer.count(j) && !blocked.count(j)) {
+            if (!bvh.isRemoved(j) && !layer.count(j) && !blocked.count(j)) {
                 if (getBlocker(j) == size_t(-1)) {
                     layer.insert(j);
                     stack.push_back(j);
@@ -181,22 +181,6 @@ void Partition::saveLayersIndexCSV(const char *path) const {
     }
 }
 
-Partition::Partition(const std::vector<Vec3> &points, const std::vector<Vec3> &normals, const char *indexCSVPath) : points(points), normals(normals) {
-    std::ifstream file(indexCSVPath);
-    std::string line;
-    size_t idx;
-    std::vector<size_t> layer;
-    while (std::getline(file, line)) {
-        std::istringstream iss(line);
-        if (!(iss >> idx)) {
-            layers.push_back(layer);
-            layer.clear();
-            continue;
-        }
-        layer.emplace_back(idx);
-    }
-}
-
 void Partition::saveLayersCSV(const char *path) const {
     std::ofstream layersFile(path);
     for (auto &layer : layers) {
@@ -207,7 +191,7 @@ void Partition::saveLayersCSV(const char *path) const {
     }
 }
 
-Partition::Partition(const std::vector<Vec3> &points, const std::vector<Vec3> &normals, float layerHeight, float nozzleConeAngle, bool upCollisionCheck, bool quiet) : layerHeight(layerHeight), points(points), normals(normals), bvh(new BVHPoint(points)), nozzleConeAngle(nozzleConeAngle/180.0f*M_PI), upCollisionCheck(upCollisionCheck) {
+Partition::Partition(const std::vector<Vec3> &points, const std::vector<Vec3> &normals, float layerHeight, float nozzleConeAngle, bool upCollisionCheck, bool quiet) : layerHeight(layerHeight), points(points), normals(normals), bvh(BVHPoint(points)), nozzleConeAngle(nozzleConeAngle/180.0f*M_PI), upCollisionCheck(upCollisionCheck) {
     if (!points.size()) return;
     blockerCache = std::vector<size_t>(points.size(), size_t(-2));
     buildNeighborhoods();
@@ -315,13 +299,13 @@ Partition::Partition(const std::vector<Vec3> &points, const std::vector<Vec3> &n
         if (startPoint == size_t(-1)) {
             // Update the BVH and the locally viables
             for (auto i : layer) {
-                bvh->removePoint(i, false);
+                bvh.removePoint(i, false);
                 locallyViables.erase(i);
             }
-            bvh->compact();
+            bvh.compact();
             for (auto i : layer) {
                 for (auto j : blockedBy[i]) {
-                    if (!bvh->isRemoved(j) && !locallyViables.count(j) && isNotLocallyBlocked(j)) {
+                    if (!bvh.isRemoved(j) && !locallyViables.count(j) && isNotLocallyBlocked(j)) {
                         locallyViables.insert(j);
                     }
                 }
@@ -364,8 +348,6 @@ Partition::Partition(const std::vector<Vec3> &points, const std::vector<Vec3> &n
     );
 
     std::reverse(layers.begin(), layers.end());
-    delete bvh;
-    bvh = nullptr;
 
     if (!quiet) std::cout << "Backtracks: " << backtracks << std::endl;
     if (!quiet) std::cout << "Loops: " << loops << std::endl;

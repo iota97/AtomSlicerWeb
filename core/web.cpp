@@ -11,6 +11,7 @@
 #include <mutex>
 #include <condition_variable>
 #include <filesystem>
+#include <stdexcept>
 
 #define STB_IMAGE_IMPLEMENTATION 
 #include "stb_image.h"
@@ -209,22 +210,30 @@ void setStatus(const std::string &status) {
 
     MAIN_THREAD_ASYNC_EM_ASM({
         const status = UTF8ToString($0);
-        document.getElementById('status').textContent = status;
+        atomUI.setStatus(status);
         setProgress(0);
-
         _free($0);
     }, ptr);
 }
+
+class ConstraintError : public std::runtime_error {
+public:
+    explicit ConstraintError(const std::string &message) : std::runtime_error(message) {}
+};
 
 void setError(const std::string &status) {
     char *ptr = static_cast<char *>(std::malloc(status.size() + 1));
     std::memcpy(ptr, status.c_str(), status.size() + 1);
 
+    setStatus("Failed: Bidirectional Constraint!");
+
     MAIN_THREAD_ASYNC_EM_ASM({
         const status = UTF8ToString($0);
-        showError(status);
+        showWeakError(status);
         _free($0);
     }, ptr);
+
+    throw ConstraintError("Bidirection constraint!");
 }
 
 void setUIState(UI_STATE state) {
@@ -232,50 +241,13 @@ void setUIState(UI_STATE state) {
     uiState = state;
 
     if (state == UI_STATE::Slicing) {
-        MAIN_THREAD_ASYNC_EM_ASM({
-            document.getElementById('perLayerSettings').style.display = "none";
-            document.getElementById('settings').style.display = "";
-            document.getElementById('sliceButton').disabled = true;
-            document.getElementById('outputBox').style.display = "none";
-            document.getElementById('warning').style.display = "none";
-            document.getElementById('sliceButton').style.display = "";
-            document.getElementById('resumeButton').style.display = "none"; 
-            document.querySelectorAll('#settings input, #settings label, #settings select').forEach(element => {
-                element.disabled = true;
-            });
-            document.getElementById('settings').classList.add('disabled');
-            if (!document.getElementById("viewMode").querySelector('option[value="gcode"]')) {
-                document.getElementById("viewMode").add(new Option("GCode", "gcode"));
-            }
-        });
+        MAIN_THREAD_ASYNC_EM_ASM({ atomUI.setState('slicing'); });
     } else if (state == UI_STATE::Waiting) {
-        MAIN_THREAD_ASYNC_EM_ASM({
-            document.getElementById('perLayerSettings').style.display = "";
-            document.getElementById('settings').style.display = "none";
-            document.getElementById('viewMode').value = "layers";
-            document.getElementById('viewerControls').style.display = "flex";
-            document.getElementById("toolpathSlider").closest(".sliderControl").style.display = "none";
-	        document.getElementById("layerSlider").closest(".sliderControl").style.display = "";
-            document.getElementById('sliceButton').style.display = "none";
-            document.getElementById('resumeButton').style.display = ""; 
-            viewMode.querySelector('option[value="gcode"]')?.remove();
-        });
+        MAIN_THREAD_ASYNC_EM_ASM({ atomUI.setState('waiting'); });
     } else if (state == UI_STATE::Done) {
-        MAIN_THREAD_ASYNC_EM_ASM({
-            document.getElementById('sliceButton').disabled = false;
-            document.getElementById('sliceButton').removeAttribute("data-progress");
-            document.getElementById('sliceButton').style.setProperty("--progress", "0%");
-            document.getElementById('outputBox').style.display = "flex";
-            document.getElementById('warning').style.display = "block";
-            document.getElementById('viewMode').value = "gcode";
-            document.getElementById('viewerControls').style.display = "flex";
-            document.getElementById("toolpathSlider").closest(".sliderControl").style.display = "";
-	        document.getElementById("layerSlider").closest(".sliderControl").style.display = "none";
-            document.querySelectorAll('#settings input, #settings label, #settings select').forEach(element => {
-                element.disabled = false;
-            });
-            document.getElementById('settings').classList.remove('disabled');
-        });
+        MAIN_THREAD_ASYNC_EM_ASM({ atomUI.setState('done'); });
+    } else if (state == UI_STATE::Start) {
+        MAIN_THREAD_ASYNC_EM_ASM({ atomUI.setState('idle'); });
     }
 }
 
@@ -696,8 +668,13 @@ extern "C" {
 
 		std::thread thread([=]() {
 			delete slicer;
-			slicer = new Slicer(mesh->getTriangleSoup(), nozzleWidth, layerHeightRateo*nozzleWidth, topAngle, bottomAngle, infill, objective, hardCodedField, numberOfCover, zigzagOffset, collisionAngle, upCollisionCheck, holeClosing, geodesicPerimeter, emscriptenWait);
-			float time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startTimeTotal).count()/1000.0;
+            try {
+			    slicer = new Slicer(mesh->getTriangleSoup(), nozzleWidth, layerHeightRateo*nozzleWidth, topAngle, bottomAngle, infill, objective, hardCodedField, numberOfCover, zigzagOffset, collisionAngle, upCollisionCheck, holeClosing, geodesicPerimeter, emscriptenWait);
+            } catch (const ConstraintError &e) {
+                setUIState(UI_STATE::Start);
+                return;
+            }
+            float time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startTimeTotal).count()/1000.0;
             std::cout << "\nTotal time: " << time - s_idleTime << " s" << std::endl;
             setStatus(std::string("Slicing Completed in ") + std::to_string(int(time-s_idleTime)) + std::string(" Seconds."));
             setUIState(UI_STATE::Done);

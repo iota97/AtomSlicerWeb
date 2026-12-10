@@ -1,30 +1,11 @@
-Module.onRuntimeInitialized = () => {
-	const stlPath = BigInt(stringToNewUTF8("ankle.stl"));
-	_loadSTL(stlPath)
-	_free(stlPath)
-
-	const ptr = _getProfileNames();
-	const names = UTF8ToString(Number(ptr)).split("/");
-	_free(ptr);
-
-	names.forEach(name => {
-		const option = document.createElement("option");
-		option.value = name;
-		option.textContent = name.replaceAll("_", " ");
-		document.getElementById("profile").appendChild(option);
-	});
-
-	document.getElementById("loadingScreen").style.display = "none";
-};
-
-Module.onAbort = (msg) => {
-    showError(msg);
-}
+// Viewer state (view mode, sliders, angles) comes from Angular via window.atomView.
+// Runtime init / abort handling lives in SlicerService.
 
 const canvas = document.getElementById("canvas");
 const gl = canvas.getContext("webgl", { preserveDrawingBuffer: true });
 
 if (!gl) throw new Error("WebGL not supported");
+
 
 gl.enable(gl.DEPTH_TEST);
 
@@ -59,20 +40,20 @@ const fragmentShaderMeshSource = `
 
 	uniform vec3 lightPosition;
 	uniform vec3 slopeLimits;
+	uniform vec3 normalColor;
+	uniform vec3 highlightColor;
 
 	void main() {
 		vec3 N = normalize(worldNormal);
 		vec3 L = normalize(lightPosition - worldPosition);
-		float diffuse = max(dot(N, L), 0.0);
-		float lighting = 0.15 + diffuse * 0.85;
+		float diffuse = abs(dot(N, L));
+		float lighting = 0.3 + diffuse * 0.7;
 
-		vec3 normalColor = vec3(0.31, 0.275, 0.898);
-		vec3 highlightColor = vec3(0.95, 0.25, 0.35);
 		
 		vec3 color = normalColor;
 		if (slopeLimits.z == 2.0) { /* support-free */
 			float angle = acos(-objectNormal.z)/PI*180.0;
-			if (angle < 35.0 - slopeLimits.x) {
+			if (angle < 45.0 - slopeLimits.x) {
 				color = highlightColor;
 			}
 		} else {
@@ -118,14 +99,15 @@ const fragmentShaderLineSource = `
 	varying vec3 worldNormal;
 
 	uniform vec3 lightPosition;
+	uniform vec3 lineColor;
 
 	void main() {
 		vec3 N = normalize(worldNormal);
 		vec3 L = normalize(lightPosition - worldPosition);
-		float diffuse = max(dot(N, L), 0.0);
-		float lighting = 0.15 + diffuse * 0.85;
+		float diffuse = abs(dot(N, L));
+		float lighting = 0.3 + diffuse * 0.7;
 
-		vec3 color = vec3(0.31, 0.275, 0.898);
+		vec3 color = lineColor;
 		gl_FragColor = vec4(color * lighting, 1.0);
 	}
 `;
@@ -169,15 +151,36 @@ const fragmentShaderLayerSource = `
 	uniform vec3 lightPosition;
 	uniform float maxPoint;
 
+	uniform float paletteMode;     // 1.0 = one hue per layer, 0.0 = single color
+	uniform vec3 baseColor;        // used when paletteMode is 0.0
+	uniform vec3 highlightColor;   // the layer currently selected
+	uniform vec2 paletteSV;        // saturation and value of the palette
+	uniform float hueOffset;       // hue of layer 0
+
+	vec3 hsv2rgb(vec3 c) {
+		vec3 p = abs(fract(c.xxx + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+		return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+	}
+
 	void main() {
 		vec3 N = normalize(worldNormal);
 		vec3 L = normalize(lightPosition - worldPosition);
-		float diffuse = max(dot(N, L), 0.0);
+		float diffuse = abs(dot(N, L));
 		float lighting = 0.3 + diffuse * 0.7;
 
-		vec3 color = vec3(0.31, 0.275, 0.898) * (0.8 + 0.2*mod(waypoint + 0.1, 4.0));
-		if (abs(waypoint - maxPoint+1.0) < 0.25) {
-			color = vec3(0.95, 0.25, 0.35);
+		vec3 color;
+		if (paletteMode > 0.5) {
+			// 13 hues, stepping by about the golden angle so that neighbouring layers
+			// always differ. The index is reduced first to stay exact in mediump.
+			float index = mod(floor(waypoint + 0.5), 13.0);
+			float hue = fract(hueOffset + mod(index * 5.0, 13.0) / 13.0);
+			color = hsv2rgb(vec3(hue, paletteSV.x, paletteSV.y));
+		} else {
+			color = baseColor * (0.8 + 0.2 * mod(waypoint + 0.1, 4.0));
+		}
+
+		if (abs(waypoint - maxPoint + 1.0) < 0.25) {
+			color = highlightColor;
 		}
 
 		gl_FragColor = vec4(color * lighting, 1.0);
@@ -185,15 +188,36 @@ const fragmentShaderLayerSource = `
 `;
 
 const vertexShaderAxisSource = `
-    attribute vec3 position;
+	// Each axis is a quad (two triangles) built in the vertex shader, because
+	// gl.LINES is always 1px wide in WebGL. The quad has a constant width in
+	// screen space.
+	attribute vec3 aStart;
+	attribute vec3 aTip;
+	attribute float aEnd;   // 0.0 = at the start of the axis, 1.0 = at the tip
+	attribute float aSide;  // -1.0 or +1.0, the side of the axis
 	attribute vec3 color;
+
 	uniform mat4 matrix;
+	uniform float halfWidth; // half the line width, in clip space units
 
 	varying vec3 vColor;
 
 	void main() {
-	    vColor = color;
-		gl_Position = matrix * vec4(position, 1.0);
+		vec4 clipStart = matrix * vec4(aStart, 1.0);
+		vec4 clipTip = matrix * vec4(aTip, 1.0);
+
+		// The gizmo viewport is square, so clip space is not stretched.
+		vec2 delta = clipTip.xy - clipStart.xy;
+		float len = length(delta);
+		vec2 dir = len > 0.0001 ? delta / len : vec2(1.0, 0.0);
+		vec2 normal = vec2(-dir.y, dir.x);
+
+		vec4 position = mix(clipStart, clipTip, aEnd);
+		position.xy += normal * aSide * halfWidth;
+		position.xy += dir * (aEnd * 2.0 - 1.0) * halfWidth; // square caps
+
+		vColor = color;
+		gl_Position = position;
 	}
 `;
 
@@ -270,16 +294,30 @@ gl.attachShader(programAxis, createShader(gl.FRAGMENT_SHADER, fragmentShaderAxis
 
 gl.linkProgram(programAxis);
 
-const axisVertices = new Float32Array([
-    0,0,0,   1,0,0,
-    1,0,0,   1,0,0,
+// Gizmo size and line width, in CSS pixels.
+const GIZMO_SIZE = 120;
+const GIZMO_LINE_WIDTH = 2;
+const GIZMO_AXIS_LENGTH = 0.9; // < 1 so the caps are not clipped by the viewport
 
-    0,0,0,   0,0,1,
-    0,1,0,   0,0,1,
+const axisDefinitions = [
+	{ tip: [1, 0, 0],  color: [1, 0, 0] },
+	{ tip: [0, 1, 0],  color: [0, 0, 1] },
+	{ tip: [0, 0, -1], color: [0, 1, 0] }
+];
 
-    0,0,0,   0,1,0,
-    0,0,-1,   0,1,0
-]);
+// Per vertex: start(3) tip(3) end(1) side(1) color(3) = 11 floats
+const AXIS_FLOATS_PER_VERTEX = 11;
+const axisQuad = [[0, -1], [0, 1], [1, 1], [0, -1], [1, 1], [1, -1]]; // [end, side]
+const axisVertexData = [];
+
+for (const axis of axisDefinitions) {
+	const tip = axis.tip.map(v => v * GIZMO_AXIS_LENGTH);
+	for (const [end, side] of axisQuad)
+		axisVertexData.push(0, 0, 0, ...tip, end, side, ...axis.color);
+}
+
+const axisVertices = new Float32Array(axisVertexData);
+const axisVertexCount = axisVertices.length / AXIS_FLOATS_PER_VERTEX;
 
 const axisBuffer = gl.createBuffer();
 gl.bindBuffer(gl.ARRAY_BUFFER, axisBuffer);
@@ -536,6 +574,7 @@ function setMesh(soup) {
 	gl.bindBuffer(gl.ARRAY_BUFFER, null);
 
 	resetCamera();
+	requestRender();
 }
 
 function setToolpath(points) {
@@ -549,6 +588,7 @@ function setToolpath(points) {
 	gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
 	
 	gl.bindBuffer(gl.ARRAY_BUFFER, null);
+	requestRender();
 }
 
 function setLayers(points) {
@@ -562,6 +602,7 @@ function setLayers(points) {
 	gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
 	
 	gl.bindBuffer(gl.ARRAY_BUFFER, null);
+	requestRender();
 }
 
 let objectRotation = new Float32Array(identityMatrix);
@@ -859,6 +900,104 @@ canvas.addEventListener("touchcancel", () => {
 	lastTouchCenter = null;
 });
 
+// ---------------------------------------------------------------- theme
+// Colors come from the Angular Material theme (CSS variables on <html>), so the
+// viewer follows the app, including a light theme.
+
+const themeProbe = document.createElement("span");
+themeProbe.style.display = "none";
+document.body.appendChild(themeProbe);
+
+const themeScratch = document.createElement("canvas");
+themeScratch.width = themeScratch.height = 1;
+const themeContext = themeScratch.getContext("2d", { willReadFrequently: true });
+
+// Resolves the first defined CSS variable to [r, g, b] in 0..1.
+function cssColor(tokens, fallback) {
+	const root = getComputedStyle(document.documentElement);
+	for (const token of tokens) {
+		if (!root.getPropertyValue(token).trim()) continue;
+
+		themeProbe.style.color = "";
+		themeProbe.style.color = `var(${token})`;
+		const resolved = getComputedStyle(themeProbe).color;
+
+		// The 2D canvas converts any CSS color syntax to sRGB bytes.
+		themeContext.clearRect(0, 0, 1, 1);
+		themeContext.fillStyle = "#000";
+		themeContext.fillStyle = resolved;
+		themeContext.fillRect(0, 0, 1, 1);
+		const d = themeContext.getImageData(0, 0, 1, 1).data;
+		return [d[0] / 255, d[1] / 255, d[2] / 255];
+	}
+	return fallback;
+}
+
+function hueOf([r, g, b]) {
+	const max = Math.max(r, g, b);
+	const delta = max - Math.min(r, g, b);
+	if (delta === 0) return 0;
+
+	let hue;
+	if (max === r) hue = ((g - b) / delta) % 6;
+	else if (max === g) hue = (b - r) / delta + 2;
+	else hue = (r - g) / delta + 4;
+
+	hue /= 6;
+	return hue < 0 ? hue + 1 : hue;
+}
+
+function readTheme() {
+	const background = cssColor(["--mat-sys-surface-container-lowest", "--mat-sys-surface"], [0.04, 0.04, 0.05]);
+	const primary = cssColor(["--mat-sys-primary"], [0.31, 0.275, 0.898]);
+	const error = cssColor(["--mat-sys-error"], [0.95, 0.25, 0.35]);
+	const onSurface = cssColor(["--mat-sys-on-surface"], [1, 1, 1]);
+
+	const luminance = 0.2126 * background[0] + 0.7152 * background[1] + 0.0722 * background[2];
+	const light = luminance > 0.5;
+
+	return {
+		background,
+		primary,                       // model, toolpath, layer 0 hue
+		error,                         // overhangs on the model
+		currentLayer: [0.5,0.5,0.5],       // the selected layer stands out from every hue
+		primaryHue: hueOf(primary),
+		light,
+		paletteSaturation: light ? 0.7 : 0.5,
+		paletteValue: light ? 0.78 : 0.95
+	};
+}
+
+let theme = readTheme();
+
+function refreshTheme() {
+	theme = readTheme();
+	requestRender();
+}
+
+// Follow the OS light/dark setting if the app theme uses color-scheme.
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", refreshTheme);
+
+// Layer colors. The reference image keeps the original single color, so it
+// stays easy to draw on.
+function setLayerColorUniforms(palette) {
+	const location = name => gl.getUniformLocation(programLayer, name);
+
+	if (palette) {
+		gl.uniform1f(location("paletteMode"), 1);
+		gl.uniform3fv(location("baseColor"), theme.primary);
+		gl.uniform3fv(location("highlightColor"), theme.currentLayer);
+		gl.uniform2f(location("paletteSV"), theme.paletteSaturation, theme.paletteValue);
+		gl.uniform1f(location("hueOffset"), theme.primaryHue);
+	} else {
+		gl.uniform1f(location("paletteMode"), 0);
+		gl.uniform3f(location("baseColor"), 0.31, 0.275, 0.898);
+		gl.uniform3f(location("highlightColor"), 0.95, 0.25, 0.35);
+		gl.uniform2f(location("paletteSV"), 0.6, 0.9);
+		gl.uniform1f(location("hueOffset"), 0);
+	}
+}
+
 function resizeCanvas() {
 	const dpr = window.devicePixelRatio || 1;
 	const width = Math.round(canvas.clientWidth * dpr);
@@ -892,39 +1031,57 @@ function createGizmoViewMatrix() {
 }
 
 function renderGizmo(gl) {
-    gl.useProgram(programAxis);
+	gl.useProgram(programAxis);
 
-    const positionLocation = gl.getAttribLocation(programAxis, "position");
-    const colorPosition = gl.getAttribLocation(programAxis, "color");
-    const matrixPosition = gl.getUniformLocation(programAxis, "matrix");
+	const startLocation = gl.getAttribLocation(programAxis, "aStart");
+	const tipLocation = gl.getAttribLocation(programAxis, "aTip");
+	const endLocation = gl.getAttribLocation(programAxis, "aEnd");
+	const sideLocation = gl.getAttribLocation(programAxis, "aSide");
+	const colorLocation = gl.getAttribLocation(programAxis, "color");
+	const matrixLocation = gl.getUniformLocation(programAxis, "matrix");
+	const halfWidthLocation = gl.getUniformLocation(programAxis, "halfWidth");
 
-    gl.bindBuffer(gl.ARRAY_BUFFER, axisBuffer);
-    gl.enableVertexAttribArray(positionLocation);
-    gl.vertexAttribPointer(positionLocation, 3, gl.FLOAT, false, 24, 0);
-    gl.enableVertexAttribArray(colorPosition);
-    gl.vertexAttribPointer(colorPosition, 3, gl.FLOAT, false, 24, 12);
+	const stride = AXIS_FLOATS_PER_VERTEX * 4;
+	gl.bindBuffer(gl.ARRAY_BUFFER, axisBuffer);
+	gl.enableVertexAttribArray(startLocation);
+	gl.vertexAttribPointer(startLocation, 3, gl.FLOAT, false, stride, 0);
+	gl.enableVertexAttribArray(tipLocation);
+	gl.vertexAttribPointer(tipLocation, 3, gl.FLOAT, false, stride, 12);
+	gl.enableVertexAttribArray(endLocation);
+	gl.vertexAttribPointer(endLocation, 1, gl.FLOAT, false, stride, 24);
+	gl.enableVertexAttribArray(sideLocation);
+	gl.vertexAttribPointer(sideLocation, 1, gl.FLOAT, false, stride, 28);
+	gl.enableVertexAttribArray(colorLocation);
+	gl.vertexAttribPointer(colorLocation, 3, gl.FLOAT, false, stride, 32);
 
 	const view = lookAt(getCameraPosition(), camera.target, [0, 1, 0]);
-    const rotation = new Float32Array(view);
-    rotation[12] = rotation[13] = rotation[14] = 0;
-    const proj = orthographic(-1, 1, -1, 1, -10, 10);
-    const matrix = multiplyMatrices(multiplyMatrices(proj, rotation), objectRotation);
+	const rotation = new Float32Array(view);
+	rotation[12] = rotation[13] = rotation[14] = 0;
+	const proj = orthographic(-1, 1, -1, 1, -10, 10);
+	const matrix = multiplyMatrices(multiplyMatrices(proj, rotation), objectRotation);
 
 	const dpr = window.devicePixelRatio || 1;
-    gl.viewport(10*dpr, 10*dpr, 120*dpr, 120*dpr);
-    gl.disable(gl.DEPTH_TEST);
+	gl.viewport(10 * dpr, 10 * dpr, GIZMO_SIZE * dpr, GIZMO_SIZE * dpr);
+	gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    gl.uniformMatrix4fv(matrixPosition, false, matrix);
-    gl.drawArrays(gl.LINES, 0, 6);
+	gl.uniformMatrix4fv(matrixLocation, false, matrix);
+	// Clip space spans 2 units over GIZMO_SIZE pixels, so half the width is width / size.
+	gl.uniform1f(halfWidthLocation, GIZMO_LINE_WIDTH / GIZMO_SIZE);
+	gl.drawArrays(gl.TRIANGLES, 0, axisVertexCount);
 
-    gl.enable(gl.DEPTH_TEST);
-    gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+	gl.disableVertexAttribArray(startLocation);
+	gl.disableVertexAttribArray(tipLocation);
+	gl.disableVertexAttribArray(endLocation);
+	gl.disableVertexAttribArray(sideLocation);
+	gl.disableVertexAttribArray(colorLocation);
+
+	gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
 }
 
 function render() {
 	resizeCanvas();
 
-	gl.clearColor(0.04, 0.04, 0.05, 1);
+	gl.clearColor(theme.background[0], theme.background[1], theme.background[2], 1);
 	gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
 	const aspect = canvas.width / canvas.height;
@@ -932,7 +1089,7 @@ function render() {
 	const view = lookAt(getCameraPosition(), camera.target, [0, 1, 0]);
 	const viewProjection = multiplyMatrices(projection, view);
 
-	if (document.getElementById('viewMode').value == "model") {
+	if (atomView.viewMode == "model") {
 		gl.useProgram(programMesh);
 
 		const viewProjectionLocation = gl.getUniformLocation(programMesh, "viewProjection");
@@ -953,16 +1110,18 @@ function render() {
 		gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
 		gl.uniformMatrix4fv(modelLocation, false, objectRotation);
 		gl.uniform3f(lightPositionLocation, 4, 5, 6);
+		gl.uniform3fv(gl.getUniformLocation(programMesh, "normalColor"), theme.primary);
+		gl.uniform3fv(gl.getUniformLocation(programMesh, "highlightColor"), theme.error);
 
-		const topAngle = parseFloat(document.getElementById('topAngle').value);
-		const bottomAngle = parseFloat(document.getElementById('bottomAngle').value);
-		const toolOrientation = parseFloat(document.getElementById('toolOrientation').value);
+		const topAngle = atomView.topAngle;
+		const bottomAngle = atomView.bottomAngle;
+		const toolOrientation = atomView.toolOrientation;
 		gl.uniform3f(slopeLimitsLocation, topAngle, bottomAngle, toolOrientation);
 
 		gl.drawArrays(gl.TRIANGLES, 0, meshVertexCount);
 
 		renderGizmo(gl);
-	} else if (document.getElementById('viewMode').value == "layers") {
+	} else if (atomView.viewMode == "layers") {
 		gl.useProgram(programLayer);
 
 		const layerViewProjectionLocation = gl.getUniformLocation(programLayer, "viewProjection");
@@ -973,7 +1132,7 @@ function render() {
 		const lightPositionLocation = gl.getUniformLocation(programLayer, "lightPosition");
 		const layerMaxPointLocation = gl.getUniformLocation(programLayer, "maxPoint");
 
-		const maxPoint = document.getElementById("layerSlider").value;
+		const maxPoint = atomView.layerValue;
 
 		gl.bindBuffer(gl.ARRAY_BUFFER, layerBuffer);
 		const waypointStride = 7 * Float32Array.BYTES_PER_ELEMENT;
@@ -988,6 +1147,7 @@ function render() {
 		gl.uniformMatrix4fv(layerModelLocation, false, objectRotation);
 		gl.uniform3f(lightPositionLocation, 4, 5, 6);
 		gl.uniform1f(layerMaxPointLocation, maxPoint);
+		setLayerColorUniforms(true);
 
 		gl.drawArrays(gl.TRIANGLES, 0, layerVertexCount);
 		renderGizmo(gl);
@@ -1002,7 +1162,7 @@ function render() {
 		const lightPositionLocation = gl.getUniformLocation(programLine, "lightPosition");
 		const lineMaxPointLocation = gl.getUniformLocation(programLine, "maxPoint");
 
-		const maxPoint = document.getElementById("toolpathSlider").value;
+		const maxPoint = atomView.toolpathValue;
 
 		gl.bindBuffer(gl.ARRAY_BUFFER, lineBuffer);
 		const waypointStride = 7 * Float32Array.BYTES_PER_ELEMENT;
@@ -1017,6 +1177,7 @@ function render() {
 		gl.uniformMatrix4fv(lineModelLocation, false, objectRotation);
 		gl.uniform3f(lightPositionLocation, 4, 5, 6);
 		gl.uniform1f(lineMaxPointLocation, maxPoint);
+		gl.uniform3fv(gl.getUniformLocation(programLine, "lineColor"), theme.primary);
 
 		const maxVerticesPerDraw = 60000;
 		for (let first = 0; first < lineVertexCount;) {
@@ -1031,9 +1192,18 @@ function render() {
 	}
 }
 
-function renderLoop() {
-	render();
-	requestAnimationFrame(renderLoop);
+// Lazy rendering: draw only when something changed. Anything that changes what
+// is on screen calls requestRender(); several requests in one frame cost one draw.
+// (preserveDrawingBuffer is on, so the canvas keeps its image while idle.)
+let renderQueued = false;
+
+function requestRender() {
+	if (renderQueued) return;
+	renderQueued = true;
+	requestAnimationFrame(() => {
+		renderQueued = false;
+		render();
+	});
 }
 
 function getMesh() {
@@ -1051,11 +1221,7 @@ function getToolpath() {
 
 	const waypointCount = Number(_getWaypointCount());
 
-	const slider = document.getElementById("toolpathSlider");
-	const value = document.getElementById("toolpathValue");
-	slider.max = waypointCount;
-	slider.value = waypointCount;
-	value.textContent = waypointCount;
+	atomUI.setToolpathRange(waypointCount);
 
 	setToolpath(toolpath);
 }
@@ -1065,12 +1231,7 @@ function getLayer() {
 	const pointCount = Number(_getLayerVertexCount());
 	const layers = new Float32Array(Module.HEAPF32.buffer, ptr, pointCount * 7);
 	const layerCount = Number(_getLayerCount());	
-	const slider = document.getElementById("layerSlider");
-	const value = document.getElementById("layerValue");
-	document.getElementById("constDirection").value = _getLayerDirection(BigInt(layerCount-1));
-	slider.max = layerCount;
-	slider.value = layerCount;
-	value.textContent = layerCount;
+	atomUI.setLayerRange(layerCount, _getLayerDirection(BigInt(layerCount-1)));
 
 	setLayers(layers);
 }
@@ -1097,7 +1258,7 @@ function downloadScreenShot() {
 	const layerPointLocation = gl.getAttribLocation(programLayer, "point");
 	const lightPositionLocation = gl.getUniformLocation(programLayer, "lightPosition");
 	const layerMaxPointLocation = gl.getUniformLocation(programLayer, "maxPoint");
-	const maxPoint = document.getElementById("layerSlider").value;
+	const maxPoint = atomView.layerValue;
 	gl.bindBuffer(gl.ARRAY_BUFFER, layerBuffer);
 	const waypointStride = 7 * Float32Array.BYTES_PER_ELEMENT;
 	gl.enableVertexAttribArray(layerPositionLocation);
@@ -1110,6 +1271,7 @@ function downloadScreenShot() {
 	gl.uniformMatrix4fv(layerModelLocation, false, noRotation);
 	gl.uniform3f(lightPositionLocation, 4, 5, 6);
 	gl.uniform1f(layerMaxPointLocation, maxPoint);
+	setLayerColorUniforms(false);
 	gl.drawArrays(gl.TRIANGLES, 0, layerVertexCount);
 
 	const a = document.createElement('a');
@@ -1123,4 +1285,12 @@ function downloadScreenShot() {
 	render();
 }
 
-renderLoop();
+// Camera input: the original handlers update the camera, we just schedule a draw.
+for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "wheel",
+		"touchstart", "touchmove", "touchend", "touchcancel"])
+	canvas.addEventListener(type, requestRender, { passive: true });
+
+// Window resize, sidebar toggle, layout changes.
+new ResizeObserver(requestRender).observe(canvas);
+
+requestRender();

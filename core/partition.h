@@ -11,7 +11,6 @@
 class Partition {
 public:
     Partition(const std::vector<Vec3> &points, const std::vector<Vec3> &normals, float layerHeight, float nozzleConeAngle = 95.0f, bool upCollisionCheck = false, bool quiet = false);
-    Partition(const std::vector<Vec3> &points, const std::vector<Vec3> &normals, const char *indexCSVPath);
     const std::vector<std::vector<size_t>> &getLayers() const { return layers; }
 
     void saveLayersCSV(const char *path) const;
@@ -33,7 +32,7 @@ private:
     std::vector<std::vector<size_t>> layers;
     const std::vector<Vec3> &points;
     const std::vector<Vec3> &normals;
-    BVHPoint *bvh;
+    BVHPoint bvh;
     float nozzleConeAngle;
     bool upCollisionCheck;
     std::vector<size_t> blockerCache;
