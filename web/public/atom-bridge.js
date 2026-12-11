@@ -7,6 +7,10 @@
 
 const inputfile = "mesh_tmp";
 
+function atomPtr(value) {
+	return window.atomWasm64 ? BigInt(value) : Number(value);
+}
+
 // --- Globals invoked by the C++ side (mathutils.h, parallel.cpp, partition.cpp, web.cpp) ---
 
 function setProgress(progress) {
@@ -60,7 +64,7 @@ async function writeUpload(file, basename) {
 window.AtomBridge = {
 	// Called once from Module.onRuntimeInitialized. Returns the printer profile names.
 	init() {
-		const stlPath = BigInt(stringToNewUTF8("ankle.stl"));
+		const stlPath = atomPtr(stringToNewUTF8("ankle.stl"));
 		_loadSTL(stlPath);
 		_free(stlPath);
 
@@ -72,7 +76,7 @@ window.AtomBridge = {
 
 	async loadSTL(file) {
 		const filename = await writeUpload(file, inputfile);
-		const stlPath = BigInt(stringToNewUTF8(filename));
+		const stlPath = atomPtr(stringToNewUTF8(filename));
 		_loadSTL(stlPath);
 		_free(stlPath);
 	},
@@ -83,7 +87,7 @@ window.AtomBridge = {
 		if (file) {
 			path = inputfile + file.name.split('.').pop();
 		}
-		const stlPath = BigInt(stringToNewUTF8(path));
+		const stlPath = atomPtr(stringToNewUTF8(path));
 		_slice(stlPath, p.nozzleWidth, p.topAngle, p.bottomAngle, p.numberOfCover, p.collisionAngle,
 			p.zigzagOffset, p.upCollisionCheck, p.geodesicPerimeters, p.infillType, p.toolOrientation, p.layerFields);
 	},
@@ -91,20 +95,20 @@ window.AtomBridge = {
 	resume() { _resume(); },
 
 	saveProfile(profile) {
-		const oPtr = BigInt(stringToNewUTF8("toolpath.gcode"));
-		const pPtr = BigInt(stringToNewUTF8(profile));
+		const oPtr = atomPtr(stringToNewUTF8("toolpath.gcode"));
+		const pPtr = atomPtr(stringToNewUTF8(profile));
 		_saveProfile(oPtr, pPtr);
 	},
 
-	setLayerDirection(layer, degrees) { _setLayerDirection(BigInt(layer), degrees); },
-	getLayerDirection(layer) { return _getLayerDirection(BigInt(layer)); },
-	setLayerFromImage(layer, enabled) { _setLayerFromImage(BigInt(layer), enabled); },
-	getLayerFromImage(layer) { return _getLayerFromImage(BigInt(layer)); },
+	setLayerDirection(layer, degrees) { _setLayerDirection(atomPtr(layer), degrees); },
+	getLayerDirection(layer) { return _getLayerDirection(atomPtr(layer)); },
+	setLayerFromImage(layer, enabled) { _setLayerFromImage(atomPtr(layer), enabled); },
+	getLayerFromImage(layer) { return _getLayerFromImage(atomPtr(layer)); },
 
 	async loadLayerImage(file, layer) {
 		const filename = await writeUpload(file, "layer");
-		const path = BigInt(stringToNewUTF8(filename));
-		_loadLayerImage(path, BigInt(layer));
+		const path = atomPtr(stringToNewUTF8(filename));
+		_loadLayerImage(path, atomPtr(layer));
 		_free(path);
 	},
 };

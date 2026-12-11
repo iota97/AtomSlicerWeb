@@ -54,6 +54,11 @@ export class SlicerService {
     viewMode: 'model', topAngle: 30, bottomAngle: 2, toolOrientation: 0, layerValue: 1, toolpathValue: 0,
   };
   private started = false;
+  private loading64 = false;
+
+  private fallbackActive(): boolean {
+    return new URLSearchParams(location.search).get('wasm') === '32';
+  }
 
   constructor(private readonly settings: SettingsService) {
     const w = window as any;
@@ -77,7 +82,17 @@ export class SlicerService {
       },
     };
 
-    window.addEventListener('error', (e) => this.fail(e.error?.message || e.message));
+    window.addEventListener('error', (e) => {
+      if (this.loading64) {
+        this.loading64 = false;
+        console.warn('The wasm64 build failed to start, reloading with wasm32:', e.message);
+        const url = new URL(location.href);
+        url.searchParams.set('wasm', '32');
+        location.replace(url);
+        return;
+      }
+      this.fail(e.error?.message || e.message)
+    });
     window.addEventListener('unhandledrejection', (e) => this.fail(e.reason?.message || String(e.reason)));
 
     effect(() => { this.view.viewMode = this.viewMode(); });
@@ -102,6 +117,7 @@ export class SlicerService {
     }
 
     const w = window as any;
+    w.atomWasm64 = !this.fallbackActive();
     w.Module = {
       onRuntimeInitialized: () => {
         const names: string[] = w.AtomBridge.init();
@@ -114,8 +130,13 @@ export class SlicerService {
       onAbort: (msg: string) => this.fail(msg),
     };
 
-    // gl.js and the bridge first, slicer.js last.
-    this.loadScripts(['gl.js', 'atom-bridge.js', 'slicer.js']).catch((e) => this.fail(e.message));
+    this.loadScripts(['gl.js', 'atom-bridge.js']).then(() => {
+      if (typeof w.requestRender !== 'function') {
+        throw new Error('The 3D viewer failed to start. WebGL may be unavailable.');
+      }
+      this.loading64 = true;
+      this.loadScripts([this.fallbackActive() ? 'slicer32.js' : 'slicer.js']).then(() => this.loading64 = false)
+    }).catch((e) => this.fail(e.message));
   }
 
   slice(): void {

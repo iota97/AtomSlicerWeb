@@ -19,10 +19,10 @@ const wholeRange = (v: number | null, min: number, max: number): string | null =
 
 @Injectable({ providedIn: 'root' })
 export class SettingsService {
-  readonly nozzleWidth = signal<number | null>(0.4);
+  readonly nozzleWidth = signal<number | null>(0.9);
   readonly infillType = signal(4);
   readonly zigzagOffset = signal<number | null>(0);
-  readonly geodesic = signal(false);
+  readonly geodesic = signal(true);
   readonly layerFields = signal(false);
   readonly toolOrientation = signal(0);
   readonly topAngle = signal<number | null>(30);

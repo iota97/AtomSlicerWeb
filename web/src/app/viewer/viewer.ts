@@ -128,7 +128,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
     }
   `,
   template: `
-    <div class="stage">
+    <main class="stage">
       <canvas id="canvas"></canvas>
 
       @if (slicer.viewMode() === 'model') {
@@ -189,7 +189,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
           }
         </div>
       }
-    </div>
+    </main>
 
     @if (slicer.done()) {
       <mat-card class="warning" appearance="outlined">

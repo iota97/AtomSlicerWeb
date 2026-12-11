@@ -114,7 +114,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
                 <mat-option [value]="1" matTooltip="Outer walls only, with no infill. The fastest and lightest option, but it may collapse.">Hollow</mat-option>
                 <mat-option [value]="2" matTooltip="Crossing straight lines.">Grid</mat-option>
                 <mat-option [value]="3" matTooltip="3D cubic lattice.">Cubic</mat-option>
-                <mat-option [value]="4" matTooltip="Curved paths that provides balanced strength in all directions.">Gyroid</mat-option>
+                <mat-option [value]="4" matTooltip="Curved paths that provide balanced strength in all directions.">Gyroid</mat-option>
               </mat-select>
             </mat-form-field>
             <mat-form-field

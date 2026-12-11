@@ -45,5 +45,7 @@ Thumbs.db
 # C++
 public/slicer.wasm
 public/slicer.js
+public/slicer32.wasm
+public/slicer32.js
 public/files.js
 public/files.data

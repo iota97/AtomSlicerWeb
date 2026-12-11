@@ -1231,7 +1231,7 @@ function getLayer() {
 	const pointCount = Number(_getLayerVertexCount());
 	const layers = new Float32Array(Module.HEAPF32.buffer, ptr, pointCount * 7);
 	const layerCount = Number(_getLayerCount());	
-	atomUI.setLayerRange(layerCount, _getLayerDirection(BigInt(layerCount-1)));
+	atomUI.setLayerRange(layerCount, _getLayerDirection(atomPtr(layerCount-1)));
 
 	setLayers(layers);
 }
