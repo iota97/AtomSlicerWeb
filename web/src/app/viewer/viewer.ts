@@ -207,7 +207,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
       <button mat-stroked-button type="button" class="action-button" [disabled]="slicer.busy() || slicer.waiting()" (click)="stl.click()"
         matTooltip="The STL file to be sliced. Requires a closed (watertight) mesh without self-intersections.
                     Inside and outside are determined using an unsigned intersection parity test.">
-        <mat-icon>folder_open</mat-icon> Model STL
+        <mat-icon>folder_open</mat-icon> Import STL
       </button>
       <input #stl type="file" accept=".stl" (change)="slicer.loadSTL(stl.files?.[0] ?? null)">
 
@@ -221,7 +221,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
                 [disabled]="!settings.valid() || slicer.busy()"
                 (click)="slicer.slice(); slicer.weakError.set(null)"
                 matTooltip="Slices the model with the current settings.">
-          <mat-icon>precision_manufacturing</mat-icon> Slice
+        Slice
         </button>
       }
 

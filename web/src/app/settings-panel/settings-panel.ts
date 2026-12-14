@@ -143,7 +143,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
         <mat-expansion-panel expanded>
           <mat-expansion-panel-header>
-            <mat-panel-title>Optimization Parameters</mat-panel-title>
+            <mat-panel-title>Non-Planar Settings</mat-panel-title>
           </mat-expansion-panel-header>
           <div class="stack">
             <mat-form-field matTooltip="

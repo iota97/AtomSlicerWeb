@@ -41,13 +41,13 @@ void Infill::generate(SDF &sdf, Type type, float depositionWidth, bool geodesicP
             float infillSDF = std::min(std::min(fromCenterX, fromCenterY), fromCenterZ);
             sdf.getField()[i] = std::min(std::max(inputSDF, infillSDF), hollowSDF);
         } else if (type == Type::Gyroid) {
-            Vec3 q = 0.5f*sdf.getPosition(i) / depositionWidth*0.6f;
+            float scale = 0.3f / depositionWidth;
+            Vec3 q = sdf.getPosition(i) * scale;
             float x = q.x, y = q.y, z = q.z; 
             float f = sin(x)*cos(y) + sin(y)*cos(z) + sin(z)*cos(x);
             Vec3 g = Vec3(cos(x)*cos(y)-sin(z)*sin(x), cos(y)*cos(z)-sin(x)*sin(y), cos(z)*cos(x)-sin(y)*sin(z));
-            float gLen = std::max(1e-4f, g.length());
-            float offset = 1.4f*0.5f*depositionWidth;
-            float infillSDF = 2.0f*(fabsf(f)-offset)/gLen;
+            float gLen = std::max(1e-4f, g.length() * scale);
+            float infillSDF = fabsf(f)/gLen - depositionWidth;
             sdf.getField()[i] = std::min(std::max(inputSDF, infillSDF), hollowSDF);
         }
     }, quiet);

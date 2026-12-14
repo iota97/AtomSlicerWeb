@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, viewChild, HostListener } from '@angular/core';
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { map } from 'rxjs';
@@ -203,5 +203,25 @@ export class App {
 
   protected reload(): void {
     location.reload();
+  }
+
+  @HostListener('window:dragover', ['$event'])
+  onDragOver(event: DragEvent): void {
+    event.preventDefault();
+  }
+
+  @HostListener('window:drop', ['$event'])
+  onDrop(event: DragEvent): void {
+    event.preventDefault();
+    const files = event.dataTransfer?.files;
+    if (!files?.length) return;
+    this.handleFile(files[0]);
+  }
+
+  private handleFile(file: File): void {
+    if (!file.name.toLowerCase().endsWith('.stl')) {
+      return;
+    }
+    this.s.loadSTL(file);
   }
 }
