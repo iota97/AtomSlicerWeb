@@ -1006,6 +1006,8 @@ function resizeCanvas() {
 	if (canvas.width !== width || canvas.height !== height) {
 		canvas.width = width;
 		canvas.height = height;
+
+		requestRender();
 	}
 
 	gl.viewport(0, 0, canvas.width, canvas.height);
@@ -1289,8 +1291,5 @@ function downloadScreenShot() {
 for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "wheel",
 		"touchstart", "touchmove", "touchend", "touchcancel"])
 	canvas.addEventListener(type, requestRender, { passive: true });
-
-// Window resize, sidebar toggle, layout changes.
-new ResizeObserver(requestRender).observe(canvas);
 
 requestRender();

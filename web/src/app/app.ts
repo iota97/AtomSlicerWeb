@@ -172,6 +172,7 @@ import { Viewer } from './viewer/viewer';
         </mat-card-content>
         <mat-card-actions>
           <button mat-button type="button" (click)="reload()">Reload</button>
+          <button mat-button type="button" (click)="s.error.set(null)">Close</button>
         </mat-card-actions>
       </mat-card>
     }
