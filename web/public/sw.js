@@ -1,22 +1,5 @@
 self.addEventListener("install", (event) => {
 	event.waitUntil((async () => {
-		const cache = await caches.open("atomslicer-cache");
-		await cache.addAll([
-			"/",
-			"/index.html",
-			"/gl.js",
-			"/atom-bridge.js",
-			"/files.js",
-			"/manifest.json",
-			"/files.data",
-			"/slicer.js",
-			"/slicer.wasm",
-			"/favicon.ico",
-			"/atomslicer-192.png",
-			"/atomslicer-512.png",
-			"/desktop.png",
-			"/mobile.png"
-		]);
 		await self.skipWaiting();
 	})());
 });

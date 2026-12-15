@@ -83,7 +83,7 @@ export class SlicerService {
     };
 
     window.addEventListener('error', (e) => {
-      if (this.loading64) {
+      if (this.loading64 && !this.fallbackActive()) {
         this.loading64 = false;
         console.warn('The wasm64 build failed to start, reloading with wasm32:', e.message);
         const url = new URL(location.href);
@@ -254,6 +254,7 @@ export class SlicerService {
   }
 
   private fail(message: string): void {
+    if (message === "ResizeObserver loop completed with undelivered notifications.") return;
     this.error.set(message);
     this.loading.set(false);
   }
