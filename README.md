@@ -10,19 +10,11 @@ Try the web version here: https://slicer.iota97.workers.dev/.
 
 ### Web version
 
-The web version is built with **Emscripten 6.0.8**.
+The web version is built with **Emscripten 6.0.8** and **Angular 20**.
 
 ```
 emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release
 cmake --build build-web -j16
-```
-
-To build the Angular front-end use:
-
-```
-cd web
-npm install
-ng b
 ```
 
 ### Native version

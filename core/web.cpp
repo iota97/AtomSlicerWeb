@@ -54,30 +54,33 @@ std::vector<float> getLayerDirections(size_t i) {
     }
 }
 
-void addAnisotropicSphere(std::vector<Vec3> &vertices, std::vector<Vec3> &normals, std::vector<float> &pointIdx, const Vec3 &center, const Vec3 &normal, float idx, float radius, float halfRadius, uint32_t resolution) {
+void addAnisotropicSphere(std::vector<Vec3> &vertices, std::vector<Vec3> &normals, std::vector<float> &pointIdx, const Vec3 &center, const Vec3 &normal, const Vec3 &tangent, float idx, float radius, float halfRadius, uint32_t resolution) {
     Vec3 n = normal.normalize();
-    Vec3 ref = abs(n.x) < 0.9f ? Vec3(1, 0, 0) : Vec3(0, 1, 0);
-    Vec3 side = n.cross(ref).normalize();
+    Vec3 side = tangent.cross(n).normalize();
+    if (side.length2() < 1e-12f) {
+        Vec3 ref = abs(n.x) < 0.9f ? Vec3(1, 0, 0) : Vec3(0, 1, 0);
+        side = n.cross(ref).normalize();
+    }
     Vec3 up = n.cross(side).normalize();
-
+ 
     uint32_t rings = resolution / 2;
-
+ 
     for (uint32_t i = 0; i < rings; ++i) {
         float p0 = M_PI * i / rings;
         float p1 = M_PI * (i + 1) / rings;
-
+ 
         for (uint32_t j = 0; j < resolution; ++j) {
             float a0 = 2.0f * M_PI * j / resolution;
             float a1 = 2.0f * M_PI * (j + 1) / resolution;
-
+ 
             Vec3 a = center + n * (halfRadius * cos(p0)) + side * (radius * sin(p0) * cos(a0)) + up * (radius * sin(p0) * sin(a0));
             Vec3 b = center + n * (halfRadius * cos(p0)) + side * (radius * sin(p0) * cos(a1)) + up * (radius * sin(p0) * sin(a1));
             Vec3 c = center + n * (halfRadius * cos(p1)) + side * (radius * sin(p1) * cos(a1)) + up * (radius * sin(p1) * sin(a1));
             Vec3 d = center + n * (halfRadius * cos(p1)) + side * (radius * sin(p1) * cos(a0)) + up * (radius * sin(p1) * sin(a0));
-
+ 
             Vec3 normal1 = -(b - a).cross(c - a).normalize();
             Vec3 normal2 = -(c - a).cross(d - a).normalize();
-
+ 
             vertices.push_back(a);
             vertices.push_back(b);
             vertices.push_back(c);
@@ -87,7 +90,7 @@ void addAnisotropicSphere(std::vector<Vec3> &vertices, std::vector<Vec3> &normal
             pointIdx.push_back(idx);
             pointIdx.push_back(idx);
             pointIdx.push_back(idx);
-
+ 
             vertices.push_back(a);
             vertices.push_back(c);
             vertices.push_back(d);
@@ -111,6 +114,8 @@ size_t createToolpathTube(const std::vector<Toolpath::WayPoint> &toolpath, float
         return 0;
 
     const float halfRadius = radius * 0.5f;
+    const float widthScale = (resolution % 4 == 0) ? 1.0f : 1.0f/cos(M_PI/resolution);
+    const float sideRadius = radius * widthScale;
 
     std::vector<Vec3> rings;
 
@@ -151,7 +156,7 @@ size_t createToolpathTube(const std::vector<Toolpath::WayPoint> &toolpath, float
                     float a = 2.0f * M_PI * j / resolution;
 
                     Vec3 offset = n * (halfRadius * cos(a));
-                    offset = offset + side * (radius * sin(a));
+                    offset = offset + side * (sideRadius * sin(a));
 
                     rings.push_back(toolpath[k].position - halfRadius*toolpath[k].normal + offset);
                 }
@@ -194,8 +199,10 @@ size_t createToolpathTube(const std::vector<Toolpath::WayPoint> &toolpath, float
                 idx++;
             }
 
-            addAnisotropicSphere(vertices, normals, pointIdx, toolpath[start].position - halfRadius*toolpath[start].normal, toolpath[start].normal, startIdx, radius, halfRadius, resolution);
-            addAnisotropicSphere(vertices, normals, pointIdx, toolpath[end].position - halfRadius*toolpath[end].normal, toolpath[end].normal, idx-1, radius, halfRadius, resolution);
+            const Vec3 startTangent = (toolpath[start + 1].position - toolpath[start].position).normalize();
+            const Vec3 endTangent = (toolpath[end].position - toolpath[end - 1].position).normalize();
+            addAnisotropicSphere(vertices, normals, pointIdx, toolpath[start].position - halfRadius*toolpath[start].normal, toolpath[start].normal, startTangent, startIdx, sideRadius, halfRadius, resolution);
+            addAnisotropicSphere(vertices, normals, pointIdx, toolpath[end].position - halfRadius*toolpath[end].normal, toolpath[end].normal, endTangent, idx-1, sideRadius, halfRadius, resolution);
         }
 
         ++i;
@@ -317,7 +324,7 @@ void updateToolpath() {
     std::vector<Vec3> waypointNormal;
     std::vector<float> pointIdx;
     std::vector<Vec3> waypointPosition;
-    s_waypointCount = createToolpathTube(path, 0.5f*s_nozzleWidth, 8, waypointPosition, waypointNormal, pointIdx);
+    s_waypointCount = createToolpathTube(path, 0.5f*s_nozzleWidth, 6, waypointPosition, waypointNormal, pointIdx);
     normalizeToolpathToMesh(waypointPosition, mesh->getVertices());
     waypointBuffer.clear();
     for (size_t i = 0; i < waypointPosition.size(); ++i) {

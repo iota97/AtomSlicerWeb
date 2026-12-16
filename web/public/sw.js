@@ -9,18 +9,18 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
-	if (event.request.method !== "GET") return;
-
+	const request = event.request;
+	if (request.method !== "GET") return;
 	event.respondWith((async () => {
 		const cache = await caches.open("atomslicer-cache");
 		try {
-			const response = await fetch(event.request);
-			if (response.ok) {
+			const response = await fetch(request);
+			if (response.status === 200) {
 				await cache.put(event.request, response.clone());
 			}
 			return response;
 		} catch (error) {
-			const cached = await cache.match(event.request);
+			const cached = await cache.match(request, { ignoreSearch: request.mode === "navigate" });
 			if (cached) return cached;
 			throw error;
 		}
